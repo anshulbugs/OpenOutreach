@@ -1,0 +1,43 @@
+# Render Blueprint — hosts OpenOutreach as ONE Docker web service that runs both
+# the outreach daemon and the Django app (admin + external API) against a single
+# SQLite file on a persistent disk. See compose/linkedin/start-render.
+#
+# Secrets (REXA_API_TOKEN, OO_LLM_API_KEY, LinkedIn creds) are set in the Render
+# dashboard, never committed. LinkedIn creds are normally pushed at runtime from
+# the Rexa profile via POST /api/config, so they are not required here.
+services:
+  - type: web
+    name: openoutreach
+    runtime: docker
+    dockerfilePath: ./compose/linkedin/Dockerfile
+    dockerContext: .
+    # Override the image CMD; the image ENTRYPOINT drops to the app user + execs this.
+    dockerCommand: bash /app/compose/linkedin/start-render
+    # Daemon + headed Chromium need real memory — do not use the free/starter tier.
+    plan: standard
+    healthCheckPath: /api/health
+    disk:
+      name: oo-data
+      mountPath: /app/data          # SQLite (data/db.sqlite3) + browser profile persist here
+      sizeGB: 1
+    envVars:
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: ENABLE_VNC
+        value: "false"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: PLAYWRIGHT_BROWSERS_PATH
+        value: /opt/pw-browsers
+      # Local LLM (rexa Cortex — OpenAI-compatible). Seeded into SiteConfig at boot.
+      - key: OO_LLM_MODEL
+        value: openai_compatible:Qwen/Qwen3-VL-8B-Instruct-FP8
+      - key: OO_LLM_API_BASE
+        value: https://cortex.jobtalk.ai/v1
+      - key: OO_LLM_API_KEY
+        sync: false                  # set in dashboard (or "local" if Cortex needs no key)
+      # Bearer token the Rexa dialer presents to GET /api/leads and POST /api/config.
+      - key: REXA_API_TOKEN
+        sync: false

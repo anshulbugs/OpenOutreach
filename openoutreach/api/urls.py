@@ -2,9 +2,10 @@
 root urlconf)."""
 from django.urls import path
 
-from . import views
+from . import config_views, views
 
 urlpatterns = [
     path("health", views.health, name="rexa-api-health"),
     path("leads", views.leads, name="rexa-api-leads"),
+    path("config", config_views.config, name="rexa-api-config"),
 ]

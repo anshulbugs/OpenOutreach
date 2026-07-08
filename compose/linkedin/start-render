@@ -1,0 +1,29 @@
+#!/bin/bash
+# compose/linkedin/start-render
+#
+# Render entrypoint: one service runs BOTH the outreach daemon (background) and
+# the Django app that serves the admin + external API (gunicorn, foreground on
+# $PORT). Both share the same SQLite file on the mounted disk (/app/data).
+set -o errexit
+set -o pipefail
+set -o nounset
+
+# Virtual display — Playwright launches headed Chromium even on a server.
+rm -f /tmp/.X99-lock
+Xvfb :99 -screen 0 1920x1080x24 &
+sleep 1
+export DISPLAY=:99
+
+# Apply DB migrations, seed config (LLM etc.) from env, and collect admin static.
+python manage.py migrate --noinput
+python manage.py seed_from_env
+python manage.py collectstatic --noinput
+
+# Outreach daemon in the background (discovery + qualification + outreach).
+python manage.py rundaemon &
+
+# Web server in the foreground — Render health-checks GET /api/health on $PORT.
+exec gunicorn openoutreach.wsgi:application \
+    --bind "0.0.0.0:${PORT:-10000}" \
+    --workers "${WEB_CONCURRENCY:-2}" \
+    --timeout 120

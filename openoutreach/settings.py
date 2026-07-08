@@ -14,9 +14,11 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 
 BASE_DIR = ROOT_DIR
 
-SECRET_KEY = "openoutreach-local-dev-key-change-in-production"
+# Prod (Render) injects DJANGO_SECRET_KEY; local dev falls back to the dev key.
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "openoutreach-local-dev-key-change-in-production")
 
-DEBUG = True
+# Default DEBUG=True keeps local dev unchanged; Render sets DJANGO_DEBUG=false.
+DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() == "true"
 
 ALLOWED_HOSTS = ["*"]
 
@@ -49,6 +51,21 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+# Serve admin static files directly from the app process on Render (no CDN /
+# separate web server). Conditional so local dev without whitenoise installed
+# still boots; production.txt pins it. WhiteNoise sits right after the security
+# middleware per its docs.
+try:
+    import whitenoise  # noqa: F401
+
+    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+    }
+except ImportError:
+    pass
 
 ROOT_URLCONF = "openoutreach.urls"
 
