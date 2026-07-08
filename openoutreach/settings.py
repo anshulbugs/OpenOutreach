@@ -20,6 +20,10 @@ DEBUG = True
 
 ALLOWED_HOSTS = ["*"]
 
+# Bearer token for the read-only external API (openoutreach/api/). Injected via
+# env on Render. Unset → the API fails closed (503), never serving unauthenticated.
+REXA_API_TOKEN = os.environ.get("REXA_API_TOKEN", "")
+
 INSTALLED_APPS = [
     "django.contrib.sites",
     "django.contrib.admin",
