@@ -142,10 +142,18 @@ def _build_cohere(model, api_key, api_base):
 def _build_openai_compatible(model, api_key, api_base):
     if not api_base:
         raise ValueError("LLM_API_BASE is required for the openai_compatible provider.")
+    from pydantic_ai.profiles import ModelProfile
     from pydantic_ai.providers.openai import OpenAIProvider
-    return _openai_model_cls()(model, provider=OpenAIProvider(
-        base_url=api_base, api_key=api_key,
-    ))
+
+    # Force prompted (JSON-in-text) structured output instead of OpenAI tool
+    # calls: self-hosted vLLM endpoints (e.g. Cortex/Qwen) often run without
+    # --tool-call-parser and reject tool_choice="required" with a 400. Prompted
+    # mode works on any OpenAI-compatible completions endpoint.
+    return _openai_model_cls()(
+        model,
+        provider=OpenAIProvider(base_url=api_base, api_key=api_key),
+        profile=ModelProfile(default_structured_output_mode="prompted"),
+    )
 
 
 _PROVIDER_BUILDERS: dict[str, Callable] = {
