@@ -126,6 +126,36 @@ def test_campaign_requires_token(client, api_token):
 
 
 @pytest.mark.django_db
+def test_outreach_queues_seeds_without_sending(client, api_token, campaign):
+    from openoutreach.crm.models.deal import Deal, DealState
+
+    assert client.post("/api/outreach", data=json.dumps({"linkedin_urls": ["x"]}),
+                       content_type="application/json").status_code == 401
+
+    resp = client.post(
+        "/api/outreach",
+        data=json.dumps({"linkedin_urls": [
+            "https://www.linkedin.com/in/shobhit-pandey-52b508271/",
+            "https://www.linkedin.com/in/ayush-pallav/",
+        ]}),
+        content_type="application/json",
+        **_auth(),
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["requested"] == 2
+    assert body["queued"] == 2
+    # Seeded as QUALIFIED — queued for outreach, nothing sent.
+    assert Deal.objects.filter(campaign=campaign, state=DealState.QUALIFIED).count() == 2
+
+
+@pytest.mark.django_db
+def test_outreach_requires_urls(client, api_token, campaign):
+    resp = client.post("/api/outreach", data=json.dumps({}), content_type="application/json", **_auth())
+    assert resp.status_code == 400
+
+
+@pytest.mark.django_db
 def test_lead_messages(client, api_token, campaign):
     from openoutreach.chat.models import ChatMessage
     from openoutreach.crm.models.deal import Deal, DealState

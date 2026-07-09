@@ -109,6 +109,39 @@ def _campaign_dict(camp) -> dict:
 
 
 @csrf_exempt
+@require_http_methods(["POST"])
+@require_token
+def outreach(request: HttpRequest) -> JsonResponse:
+    """Queue LinkedIn profiles for outreach by seeding them as QUALIFIED leads.
+
+    This does NOT send anything — it creates url-only Leads + QUALIFIED Deals so
+    the OpenOutreach daemon will connect + run the AI DM conversation on its next
+    run (subject to the account's connect_daily_limit). Sending only happens when
+    the daemon runs with a limit > 0.
+
+    Body: ``{"linkedin_urls": ["https://www.linkedin.com/in/...", ...]}``.
+    """
+    from openoutreach.core.models import Campaign
+    from openoutreach.linkedin.setup.seeds import create_seed_leads, parse_seed_urls
+
+    try:
+        body = json.loads(request.body or b"{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"detail": "Invalid JSON body"}, status=400)
+    urls = body.get("linkedin_urls") if isinstance(body, dict) else None
+    if not isinstance(urls, list) or not urls:
+        return JsonResponse({"detail": "linkedin_urls (non-empty list) required"}, status=400)
+
+    camp = Campaign.objects.first()
+    if camp is None:
+        return JsonResponse({"detail": "No campaign configured"}, status=404)
+
+    public_ids = parse_seed_urls("\n".join(str(u) for u in urls))
+    queued = create_seed_leads(camp, public_ids)
+    return JsonResponse({"requested": len(urls), "queued": queued, "note": "queued as QUALIFIED; no messages sent"})
+
+
+@csrf_exempt
 @require_http_methods(["GET", "PATCH"])
 @require_token
 def campaign(request: HttpRequest) -> JsonResponse:
