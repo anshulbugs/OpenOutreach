@@ -98,6 +98,50 @@ def _upsert_account_credentials(email: str, password: str) -> None:
         profile.save(update_fields=fields)
 
 
+def _campaign_dict(camp) -> dict:
+    return {
+        "id": camp.pk,
+        "name": camp.name,
+        "product_docs": camp.product_docs,
+        "campaign_objective": camp.campaign_objective,
+        "booking_link": camp.booking_link,
+    }
+
+
+@csrf_exempt
+@require_http_methods(["GET", "PATCH"])
+@require_token
+def campaign(request: HttpRequest) -> JsonResponse:
+    """GET → the current campaign brief; PATCH → edit product/objective/booking.
+
+    Editing the brief changes what the LLM searches for on the next discovery run.
+    """
+    from openoutreach.core.models import Campaign
+
+    camp = Campaign.objects.first()
+    if camp is None:
+        return JsonResponse({"detail": "No campaign configured"}, status=404)
+
+    if request.method == "GET":
+        return JsonResponse(_campaign_dict(camp))
+
+    try:
+        body = json.loads(request.body or b"{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"detail": "Invalid JSON body"}, status=400)
+    if not isinstance(body, dict):
+        return JsonResponse({"detail": "Body must be a JSON object"}, status=400)
+
+    changed = False
+    for field in ("name", "product_docs", "campaign_objective", "booking_link"):
+        if isinstance(body.get(field), str):
+            setattr(camp, field, body[field])
+            changed = True
+    if changed:
+        camp.save()
+    return JsonResponse(_campaign_dict(camp))
+
+
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
 @require_token

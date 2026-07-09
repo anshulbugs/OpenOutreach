@@ -15,6 +15,12 @@ def api_token(settings):
     return TOKEN
 
 
+@pytest.fixture
+def campaign(db):
+    from openoutreach.core.models import Campaign
+    return Campaign.objects.create(name="Rexa test campaign")
+
+
 def _auth(token=TOKEN):
     return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
 
@@ -93,3 +99,45 @@ def test_post_never_echoes_password(client, api_token):
 def test_post_rejects_bad_json(client, api_token):
     resp = client.post("/api/config", data="not-json", content_type="application/json", **_auth())
     assert resp.status_code == 400
+
+
+@pytest.mark.django_db
+def test_campaign_get_and_patch(client, api_token, campaign):
+    got = client.get("/api/campaign", **_auth()).json()
+    assert got["id"] == campaign.pk
+
+    resp = client.patch(
+        "/api/campaign",
+        data=json.dumps({"campaign_objective": "Find people seeking voice agents", "product_docs": "AI voice agents"}),
+        content_type="application/json",
+        **_auth(),
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["campaign_objective"] == "Find people seeking voice agents"
+    assert body["product_docs"] == "AI voice agents"
+    campaign.refresh_from_db()
+    assert campaign.campaign_objective == "Find people seeking voice agents"
+
+
+@pytest.mark.django_db
+def test_campaign_requires_token(client, api_token):
+    assert client.get("/api/campaign").status_code == 401
+
+
+@pytest.mark.django_db
+def test_lead_messages(client, api_token, campaign):
+    from openoutreach.chat.models import ChatMessage
+    from openoutreach.crm.models.deal import Deal, DealState
+    from tests.factories import DealFactory, LeadFactory
+
+    deal = DealFactory(lead=LeadFactory(public_identifier="conv-1"), campaign=campaign, state=DealState.CONNECTED)
+    ChatMessage.objects.create(deal=deal, content="Hi there", is_outgoing=True, linkedin_urn="urn:1")
+    ChatMessage.objects.create(deal=deal, content="Tell me more", is_outgoing=False, linkedin_urn="urn:2")
+
+    assert client.get(f"/api/leads/{deal.pk}/messages").status_code == 401
+    body = client.get(f"/api/leads/{deal.pk}/messages", **_auth()).json()
+    assert body["deal_id"] == deal.pk
+    assert [m["content"] for m in body["messages"]] == ["Hi there", "Tell me more"]
+    assert body["messages"][0]["is_outgoing"] is True
+    assert body["messages"][1]["is_outgoing"] is False

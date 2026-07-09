@@ -124,6 +124,25 @@ def leads(request: HttpRequest) -> JsonResponse:
 
 
 @require_GET
+@require_token
+def lead_messages(request: HttpRequest, deal_id: int) -> JsonResponse:
+    """The LinkedIn DM conversation for one deal, oldest first.
+
+    :returns: ``{deal_id, messages: [{content, is_outgoing, created_at}, ...]}``.
+    """
+    from openoutreach.chat.models import ChatMessage
+
+    msgs = ChatMessage.objects.filter(deal_id=deal_id).order_by("creation_date")
+    return JsonResponse({
+        "deal_id": deal_id,
+        "messages": [
+            {"content": m.content, "is_outgoing": m.is_outgoing, "created_at": _iso(m.creation_date)}
+            for m in msgs
+        ],
+    })
+
+
+@require_GET
 def health(request: HttpRequest) -> JsonResponse:
     """Unauthenticated liveness probe for Render health checks."""
     return JsonResponse({"status": "ok"})
