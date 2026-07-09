@@ -90,12 +90,19 @@ def run_agent_sync(coro: Awaitable[_T]) -> _T:
 
 # ── Per-provider builders ────────────────────────────────────────────
 
+def _openai_model_cls():
+    """pydantic-ai renamed OpenAIModel → OpenAIChatModel in newer releases;
+    support both so the pin can float."""
+    import pydantic_ai.models.openai as m
+
+    return getattr(m, "OpenAIModel", None) or m.OpenAIChatModel
+
+
 def _build_openai(model, api_key, api_base):
     from openai import AsyncOpenAI
-    from pydantic_ai.models.openai import OpenAIModel
     from pydantic_ai.providers.openai import OpenAIProvider
     client = AsyncOpenAI(api_key=api_key, max_retries=_MAX_RETRIES)
-    return OpenAIModel(model, provider=OpenAIProvider(openai_client=client))
+    return _openai_model_cls()(model, provider=OpenAIProvider(openai_client=client))
 
 
 def _build_anthropic(model, api_key, api_base):
@@ -135,9 +142,8 @@ def _build_cohere(model, api_key, api_base):
 def _build_openai_compatible(model, api_key, api_base):
     if not api_base:
         raise ValueError("LLM_API_BASE is required for the openai_compatible provider.")
-    from pydantic_ai.models.openai import OpenAIModel
     from pydantic_ai.providers.openai import OpenAIProvider
-    return OpenAIModel(model, provider=OpenAIProvider(
+    return _openai_model_cls()(model, provider=OpenAIProvider(
         base_url=api_base, api_key=api_key,
     ))
 
